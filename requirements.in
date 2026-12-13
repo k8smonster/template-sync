@@ -1,0 +1,4 @@
+# Direct dependencies. Regenerate requirements.txt with:
+#   uv pip compile requirements.in --generate-hashes --python-version 3.13 --python-platform linux -o requirements.txt
+pathspec
+PyYAML

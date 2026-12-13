@@ -1,0 +1,7 @@
+# Deny everything, allow only what the Dockerfile copies
+*
+!requirements.txt
+!template_sync/
+!template_sync/**
+template_sync/**/__pycache__
+**/*.pyc
