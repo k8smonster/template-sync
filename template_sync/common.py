@@ -28,7 +28,7 @@ def fetch(url: str, ref: str, path: Path) -> str:
 
 def publish_options(config: Config, title: str, body: str) -> PublishOptions:
     return PublishOptions(
-        bot_email=config.bot_email, title=config.pr_title or title, body=config.pr_body or body,
+        bot_email=config.bot_email, bot_name=config.bot_name, title=config.pr_title or title, body=config.pr_body or body,
         commit_message=config.commit_message, pr_branch=config.pr_branch, labels=config.labels,
         reviewers=config.reviewers, assignees=config.assignees, automerge=config.automerge,
         dry_run=config.dry_run)
