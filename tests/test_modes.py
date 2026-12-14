@@ -263,5 +263,5 @@ def test_bad_inputs(extra):
 def test_action_yml_declares_every_input():
     import yaml
     action = yaml.safe_load((ROOT / "action.yml").read_text())
-    read = set(re.findall(r'get\("([a-z-]+)"', (ROOT / "template_sync/config.py").read_text()))
+    read = set(re.findall(r'get\("([a-z_-]+)"', (ROOT / "template_sync/config.py").read_text()))
     assert read == set(action["inputs"]) and action["runs"]["using"] == "docker" and action["runs"]["image"].startswith("docker://")

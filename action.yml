@@ -60,6 +60,12 @@ inputs:
     description: 'Merge when checks succeed. Template changes then reach the repository without a review: use it with branch protection only'
     required: false
     default: 'false'
+  committer_name:
+    description: 'Author and committer name of the commits, default template-sync'
+    required: false
+  committer_email:
+    description: 'Author and committer email of the commits, default template-sync@noreply.<server host>'
+    required: false
   dry-run:
     description: 'Show the changes only: nothing is pushed and no pull request or label is touched'
     required: false

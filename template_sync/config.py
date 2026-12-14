@@ -18,6 +18,12 @@ def _flag(value: str, name: str) -> bool:
     return value == "true"
 
 
+def _identity(value: str, name: str) -> str:
+    if any(char in value for char in "<>\r\n\0"):
+        raise SyncError(f"input '{name}' must not contain <, > or line breaks")
+    return value
+
+
 @dataclass(frozen=True)
 class Config:
     mode: str
@@ -40,6 +46,8 @@ class Config:
     on_conflict: str
     automerge: bool
     dry_run: bool
+    committer_name: str = ""
+    committer_email: str = ""
 
     @classmethod
     def from_env(cls, env: Mapping[str, str]) -> "Config":
@@ -87,11 +95,17 @@ class Config:
             assignees=_split(get("assignees")), on_conflict=on_conflict,
             automerge=_flag(get("automerge", "false"), "automerge"),
             dry_run=_flag(get("dry-run", "false"), "dry-run"),
+            committer_name=_identity(get("committer_name"), "committer_name"),
+            committer_email=_identity(get("committer_email"), "committer_email"),
         )
 
     @property
+    def bot_name(self) -> str:
+        return self.committer_name or "template-sync"
+
+    @property
     def bot_email(self) -> str:
-        return f"template-sync@noreply.{urlsplit(self.server).hostname}"
+        return self.committer_email or f"template-sync@noreply.{urlsplit(self.server).hostname}"
 
     @property
     def secrets(self) -> tuple[str, ...]:
@@ -115,7 +129,7 @@ class Config:
         entries = [(f"http.{self.server}/.extraheader", f"Authorization: Basic {self._basic()}"),
                    ("credential.helper", ""), ("core.hooksPath", "/dev/null")]
         identity = {f"GIT_{who}_{what}": value for who in ("AUTHOR", "COMMITTER")
-                    for what, value in (("NAME", "template-sync"), ("EMAIL", self.bot_email))}
+                    for what, value in (("NAME", self.bot_name), ("EMAIL", self.bot_email))}
         result = {**identity, "GIT_TERMINAL_PROMPT": "0", "GCM_INTERACTIVE": "never",
                   "GIT_ALLOW_PROTOCOL": env.get("GIT_ALLOW_PROTOCOL", scheme),
                   "GIT_CONFIG_COUNT": str(index + len(entries))}

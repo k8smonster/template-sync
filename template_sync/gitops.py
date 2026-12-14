@@ -22,6 +22,7 @@ class PublishOptions:
     assignees: list[str] = field(default_factory=list)
     automerge: bool = False
     dry_run: bool = False
+    bot_name: str = "template-sync"
 
 
 @dataclass
@@ -66,7 +67,7 @@ def publish(work: Path, api, opts: PublishOptions, sha: str) -> Result:
 
     tree = git(work, "write-tree")
     if not (remote and git(work, "rev-parse", f"{remote}^{{tree}}") == tree):
-        git(work, "-c", "user.name=template-sync", "-c", f"user.email={opts.bot_email}",
+        git(work, "-c", f"user.name={opts.bot_name}", "-c", f"user.email={opts.bot_email}",
             "-c", "commit.gpgsign=false", "commit", "-q", "--no-verify", "-m", opts.commit_message)
         git(work, "push", "-q", f"--force-with-lease=refs/heads/{branch}:{remote}",
             "origin", f"HEAD:refs/heads/{branch}")
