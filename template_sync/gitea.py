@@ -74,6 +74,10 @@ class Gitea:
     def repo_info(self) -> dict:
         return self._request("GET", self.repo_path)
 
+    def repo_info_of(self, repo: str) -> dict:
+        """Another repository on the same server: the one a template was made from."""
+        return self._request("GET", f"/repos/{repo}")
+
     def _pulls(self, state: str, base: str) -> list:
         query = urllib.parse.urlencode({"state": state, "base_branch": base})
         return self._all(f"{self.repo_path}/pulls?{query}")

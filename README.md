@@ -43,9 +43,22 @@ template: template/backend-go
 The button copies `.template-sync.yml` into the service. `update` rebuilds the layers at that `sha`
 (the base), takes `template/<name>@template-ref` (the new version), and merges both into the service
 with `git merge-tree`. Local changes stay, conflicts are committed as markers and listed in the PR.
+A pull request with conflicts gets the title prefix `WIP:`, so Gitea does not let it be merged with markers in the files.
+Remove the prefix after the conflicts are resolved.
 After the merge the service holds the new marker, so the next run starts from there.
 `assemble` keeps the old `sha` while the assembled files do not change, so a commit in `devops/template`
 that touches another template does not open a PR here. Do not edit `template/<name>` by hand.
+
+## template variables
+
+The "from template" button replaces `$REPO_NAME`, `${REPO_OWNER_LOWER}` and the like in the files that match
+a glob of `.gitea/template` (a file of the template). The service then differs from the template in these lines.
+`update` replaces the variables the same way in the base and in the new template before the merge, with
+the service as `REPO_*` and `template/<name>` as `TEMPLATE_*`: they are not conflicts.
+The description and the links come from the API of the server. File names are not touched.
+
+A name that is not a variable is not kept by Gitea, the dollar is dropped: `${{ env.X }}` becomes `{ env.X }`.
+To get an expression in the service, write `$${{ env.X }}` in the template (two dollars, two braces).
 
 ## first run
 

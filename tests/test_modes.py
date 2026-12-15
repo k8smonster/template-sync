@@ -187,6 +187,35 @@ def test_update_conflict_is_listed_and_not_automerged(world):
     assert "<<<<<<<" in world.show("apps/svc", "template-sync:ci.yml")
 
 
+def test_update_conflict_marks_the_pull_request_as_work_in_progress(world):
+    service(world, edit={"ci.yml": CI.replace("line9: 9", "line9: mine")})
+    done = world.run("apps/svc", mode="update")
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert world.pulls[0]["title"].startswith("WIP: chore(template): update from template")
+
+
+def test_update_without_conflicts_is_not_work_in_progress(world):
+    service(world)
+    done = world.run("apps/svc", mode="update")
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert not world.pulls[0]["title"].startswith("WIP")
+
+
+def test_update_replaces_template_variables_like_gitea_did(world):
+    """The service holds 'apps/svc' where the template says ${REPO_OWNER_LOWER}/${REPO_NAME_LOWER}."""
+    v1 = {**layers(CI), "template/layers/go/.gitea/template": "ci.yml\n",
+          "template/layers/go/ci.yml": CI + "image: ${REPO_OWNER_LOWER}/${REPO_NAME_LOWER}\n"}
+    v2 = {**v1, "template/layers/go/ci.yml": CI + "image: ${REPO_OWNER_LOWER}/${REPO_NAME_LOWER}:v2\n"}
+    built = release(world, v1)
+    world.repo("apps/svc", {**built, "ci.yml": CI + "image: apps/svc\n", "main.go": "x\n"})
+    release(world, v2)
+    done = world.run("apps/svc", mode="update")
+    assert done.returncode == 0, done.stdout + done.stderr
+    merged = world.show("apps/svc", "template-sync:ci.yml")
+    assert merged == (CI + "image: apps/svc:v2\n").strip() and "<<<<" not in merged
+    assert not world.pulls[0]["title"].startswith("WIP")
+
+
 def test_update_conflict_fail_pushes_nothing(world):
     service(world, edit={"ci.yml": CI.replace("line9: 9", "line9: mine")})
     done = world.run("apps/svc", mode="update", on_conflict="fail")
@@ -277,3 +306,20 @@ def test_input_names_work_with_underscore_and_hyphen_forms(key):
 def test_version_is_semver():
     from template_sync import __version__
     assert re.fullmatch(r"\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?", __version__)
+
+
+@pytest.mark.parametrize("value, expected", [("0", 0), ("2.5", 2.5), ("-1", 0), ("900", 60)])
+def test_exit_delay_is_clamped(monkeypatch, value, expected):
+    from template_sync import __main__ as entry
+    slept = []
+    monkeypatch.setattr(entry.time, "sleep", slept.append)
+    entry._linger({"EXIT_DELAY": value})
+    assert slept == [expected]
+
+
+def test_exit_delay_ignores_garbage(monkeypatch):
+    from template_sync import __main__ as entry
+    slept = []
+    monkeypatch.setattr(entry.time, "sleep", slept.append)
+    entry._linger({"EXIT_DELAY": "soon"})
+    assert slept == []
