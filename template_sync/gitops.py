@@ -7,7 +7,7 @@ from . import log
 from .errors import SyncError
 from .proc import git, git_ok
 
-__all__ = ["PublishOptions", "Result", "git", "publish"]
+__all__ = ["PublishOptions", "Result", "follow_up", "git", "has_human_work", "open_pull", "publish"]
 
 
 @dataclass
@@ -88,6 +88,43 @@ def publish(work: Path, api, opts: PublishOptions, sha: str) -> Result:
     _close(work, api, [p for p in ours if p["number"] != number], base, opts.bot_email)
     if opts.automerge:
         _optional("enable automerge", api.automerge, number, info.get("default_merge_style") or "merge")
+    return Result(True, number)
+
+
+def open_pull(api, base: str, branch: str) -> int | None:
+    """Number of the open pull request from branch of this repository into base."""
+    full_name = api.repo_info().get("full_name")
+    return next((p["number"] for p in api.open_pulls(base)
+                 if p["head"]["ref"] == branch and _is_ours(p, full_name)), None)
+
+
+def has_human_work(work: Path, api, base: str, branch: str, bot_email: str) -> bool:
+    """The branch exists, people committed to it and it is not merged yet."""
+    remote = _remote_sha(work, branch)
+    return bool(remote) and _human_commits(work, branch, bot_email) and not _merged(
+        api, base, branch, remote, api.repo_info())
+
+
+def follow_up(work: Path, api, opts: PublishOptions, sha: str, branch: str, number: int, conflicts: list[str]) -> Result:
+    """work is the pull request branch itself with the new template merged in and not yet committed.
+
+    The branch holds work of people, so it is never rewritten: a commit goes on top, and the push
+    is a plain fast-forward. A conflict puts WIP in the title; without one the text of the pull request is left alone.
+    """
+    if not re.fullmatch(r"[0-9a-f]{3,64}", sha):
+        raise SyncError(f"not a commit hash: {sha!r}")
+    git(work, "add", "-A", "-f")
+    if git_ok(work, "diff", "--cached", "--quiet"):
+        return Result(False, number)
+    if opts.dry_run:
+        log.echo(git(work, "diff", "--cached", "--stat"))
+        return Result(True, number)
+    git(work, "-c", f"user.name={opts.bot_name}", "-c", f"user.email={opts.bot_email}",
+        "-c", "commit.gpgsign=false", "commit", "-q", "--no-verify", "-m", opts.commit_message)
+    git(work, "push", "-q", "origin", f"HEAD:refs/heads/{branch}")
+    if conflicts:
+        title, body = (text.replace("{sha}", sha) for text in (opts.title, opts.body))
+        api.update_pull(number, title=title, body=body)
     return Result(True, number)
 
 

@@ -1,6 +1,7 @@
 import os
 import sys
 import tempfile
+import time
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -70,5 +71,18 @@ def _warn_about_http(config: Config) -> None:
         log.warning("the server URL is plain http: the token travels unencrypted")
 
 
+def _linger(env) -> None:
+    """The runner reads the output of a container that is gone in a moment: keep it alive a little longer."""
+    try:
+        seconds = min(max(float(env.get("EXIT_DELAY", "0")), 0), 60)
+    except ValueError:
+        return
+    sys.stdout.flush()
+    sys.stderr.flush()
+    time.sleep(seconds)
+
+
 if __name__ == "__main__":
-    sys.exit(main())
+    code = main()
+    _linger(os.environ)
+    sys.exit(code)
