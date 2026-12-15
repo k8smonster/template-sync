@@ -71,6 +71,12 @@ jobs:
           prerelease: ${{ contains(steps.version.outputs.group1, '-') }}
           generate_release_notes: true
 
+      - name: Fetch tags
+        if: ${{ !contains(steps.version.outputs.group1, '-') }}
+        uses: actions/checkout@v7
+        with:
+          fetch-tags: true
+
       - name: Update semver
         if: ${{ !contains(steps.version.outputs.group1, '-') }}
         uses: haya14busa/action-update-semver@v1
