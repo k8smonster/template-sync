@@ -265,3 +265,15 @@ def test_action_yml_declares_every_input():
     action = yaml.safe_load((ROOT / "action.yml").read_text())
     read = set(re.findall(r'get\("([a-z_-]+)"', (ROOT / "template_sync/config.py").read_text()))
     assert read == set(action["inputs"]) and action["runs"]["using"] == "docker" and action["runs"]["image"].startswith("docker://")
+
+
+@pytest.mark.parametrize("key", ["INPUT_COMMITTER_NAME", "INPUT_COMMITTER-NAME"])
+def test_input_names_work_with_underscore_and_hyphen_forms(key):
+    config = Config.from_env({"INPUT_MODE": "update", "INPUT_TOKEN": "t", key: "repo_bot",
+                              "GITHUB_SERVER_URL": "https://git.example.com", "GITHUB_REPOSITORY": "a/b"})
+    assert config.bot_name == "repo_bot"
+
+
+def test_version_is_semver():
+    from template_sync import __version__
+    assert re.fullmatch(r"\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?", __version__)

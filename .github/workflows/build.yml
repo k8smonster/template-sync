@@ -3,21 +3,34 @@ on:
   push:
     branches:
       - main
-    tags:
-      - 'v*.*.*'
+    paths:
+      - template_sync/__init__.py
 
 env:
   REGISTRY: ghcr.io
 
 permissions:
   contents: read
-  packages: write
 
 jobs:
-  build:
+  release:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      packages: write
     steps:
       - uses: actions/checkout@v7
+
+      - name: Read __init__.py
+        id: file
+        run: echo "content=$(head -n 1 template_sync/__init__.py)" >> "$GITHUB_OUTPUT"
+
+      - name: Version
+        id: version
+        uses: actions-ecosystem/action-regex-match@v2
+        with:
+          text: ${{ steps.file.outputs.content }}
+          regex: '__version__ = "(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)"'
 
       - name: Login to registry
         uses: docker/login-action@v4
@@ -34,16 +47,32 @@ jobs:
         with:
           images: ${{ env.REGISTRY }}/${{ github.repository }}
           tags: |
-            type=raw,value=latest,enable={{is_default_branch}}
-            type=semver,pattern={{version}}
-            type=semver,pattern={{major}}
+            type=semver,pattern={{version}},value=v${{ steps.version.outputs.group1 }}
+            type=semver,pattern={{major}}.{{minor}},value=v${{ steps.version.outputs.group1 }}
+            type=semver,pattern={{major}},value=v${{ steps.version.outputs.group1 }}
+            type=raw,value=latest,enable=${{ !contains(steps.version.outputs.group1, '-') }}
 
       - name: Build and push image
         uses: docker/build-push-action@v7
         with:
           context: .
           push: true
+          build-args: REVISION=${{ github.sha }}
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
+
+      - name: Tag and release
+        uses: softprops/action-gh-release@v3
+        with:
+          tag_name: v${{ steps.version.outputs.group1 }}
+          target_commitish: ${{ github.sha }}
+          prerelease: ${{ contains(steps.version.outputs.group1, '-') }}
+          generate_release_notes: true
+
+      - name: Update semver
+        if: ${{ !contains(steps.version.outputs.group1, '-') }}
+        uses: haya14busa/action-update-semver@v1
+        with:
+          tag: v${{ steps.version.outputs.group1 }}

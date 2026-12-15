@@ -32,5 +32,8 @@ WORKDIR /app
 COPY --from=build --chown=65534:65534 /opt/venv /opt/venv
 COPY --chown=65534:65534 template_sync /app/template_sync
 
+ARG REVISION=unknown
+ENV REVISION=$REVISION
+
 USER 65534:65534
 ENTRYPOINT ["python", "-P", "-m", "template_sync"]
