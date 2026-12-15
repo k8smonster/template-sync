@@ -4,10 +4,11 @@ import tempfile
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from . import assemble_mode, check, log, update
+from . import __version__, assemble_mode, check, log, update
 from .config import Config
 from .errors import SyncError
 from .gitea import Gitea
+from .proc import git_version
 
 MODES = {"assemble": assemble_mode.run, "update": update.run, "check": check.run}
 LOCAL = ("localhost", "127.0.0.1", "::1")
@@ -20,10 +21,12 @@ def main() -> int:
         log.mask(*config.secrets)
         outputs = _open_outputs(os.environ.get("GITHUB_OUTPUT"))
         os.environ.update(config.git_env(os.environ))
+        _describe(config, os.environ)
         _warn_about_http(config)
         api = Gitea(config.server, config.repository, config.token)
         with tempfile.TemporaryDirectory() as tmp:
             result = MODES[config.mode](config, api, Path(tmp))
+        log.info(f"done: changed={str(result.changed).lower()} pr-number={result.pr_number or '-'}")
         if outputs:
             outputs.write(f"changed={str(result.changed).lower()}\npr-number={result.pr_number or ''}\n")
     except SyncError as error:
@@ -46,6 +49,19 @@ def _open_outputs(path: str | None):
         return open(path, "a", encoding="utf-8")
     except OSError as error:
         raise SyncError(f"cannot open {path} for the step outputs: {error.strerror}") from None
+
+
+def _describe(config: Config, env) -> None:
+    """What this run is made of, for the log. Never the token or any other value of an input we do not know."""
+    revision = env.get("REVISION", "unknown")[:12]
+    log.info(f"version {__version__} (revision {revision}), python {sys.version.split()[0]}, {git_version()}")
+    log.info(f"mode={config.mode} server={config.server} repository={config.repository} ref={config.ref or '-'}")
+    log.info(f"source={config.source}@{config.source_ref} name={config.name or '-'} "
+             f"base-branch={config.base_branch or '(default)'} pr-branch={config.pr_branch}")
+    log.info(f"committer={config.bot_name} <{config.bot_email}>"
+             f"{'' if config.committer_name and config.committer_email else ' (default, set committer_name and committer_email to change)'}")
+    log.info(f"automerge={config.automerge} dry-run={config.dry_run} on-conflict={config.on_conflict}")
+    log.info("inputs received: " + ", ".join(sorted(k.removeprefix("INPUT_").lower() for k in env if k.startswith("INPUT_"))))
 
 
 def _warn_about_http(config: Config) -> None:

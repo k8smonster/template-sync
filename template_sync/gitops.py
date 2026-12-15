@@ -67,6 +67,7 @@ def publish(work: Path, api, opts: PublishOptions, sha: str) -> Result:
 
     tree = git(work, "write-tree")
     if not (remote and git(work, "rev-parse", f"{remote}^{{tree}}") == tree):
+        log.echo(f"committing as {opts.bot_name} <{opts.bot_email}>")
         git(work, "-c", f"user.name={opts.bot_name}", "-c", f"user.email={opts.bot_email}",
             "-c", "commit.gpgsign=false", "commit", "-q", "--no-verify", "-m", opts.commit_message)
         git(work, "push", "-q", f"--force-with-lease=refs/heads/{branch}:{remote}",

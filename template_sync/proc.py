@@ -36,6 +36,13 @@ def git(cwd: Path, *args: str, env: dict[str, str] | None = None) -> str:
     return result.stdout.strip()
 
 
+def git_version() -> str:
+    try:
+        return run(["git", "--version"], Path("."), 10).stdout.strip() or "git: unknown"
+    except SyncError:
+        return "git: unavailable"
+
+
 def git_ok(cwd: Path, *args: str) -> bool:
     """Exit status of a git query as a boolean, for commands like 'diff --quiet'."""
     return run(["git", *args], cwd, GIT_TIMEOUT).returncode == 0

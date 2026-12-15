@@ -52,7 +52,11 @@ class Config:
     @classmethod
     def from_env(cls, env: Mapping[str, str]) -> "Config":
         def get(name: str, default: str = "") -> str:
-            return env.get(f"INPUT_{name.upper()}", "").strip() or default
+            # the runner may write the name of an input with a hyphen or with an underscore, take whichever is set
+            for key in dict.fromkeys((name.upper(), name.upper().replace("-", "_"), name.upper().replace("_", "-"))):
+                if value := env.get(f"INPUT_{key}", "").strip():
+                    return value
+            return default
 
         mode, token = get("mode"), get("token")
         if mode not in ("assemble", "update", "check"):

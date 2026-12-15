@@ -31,6 +31,12 @@ def warning(message: str) -> None:
     annotate("warning", message)
 
 
+def info(message: str) -> None:
+    """One line of our own diagnostics. The prefix keeps it from ever being read as a workflow command."""
+    text = redact(message).replace("\r", " ").replace("\n", " ")
+    print(f"template-sync: {text}")
+
+
 def quote(text: str) -> str:
     """Output of a child process: every line is prefixed, so no line can start with '::'."""
     return "\n".join(f"| {line}" for line in redact(text).splitlines())
