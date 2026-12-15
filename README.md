@@ -89,7 +89,11 @@ outputs: `changed`, `pr-number`.
 
 ## behavior
 
-- if some people commit to PR branch - action don't touch this, until this PR is sorted out
+- `assemble`: if some people commit to PR branch - action don't touch this, until this PR is sorted out
+- `update`: if some people commit to PR branch (resolve conflicts, fix files), a newer template is merged on top of
+  their work with a new commit and a plain push, nothing is rewritten. The branch's own `.template-sync.yml` says
+  what it already holds. New conflicts put `WIP:` into the title; without conflicts the text of the PR stays as it is.
+  A branch with work of people but without an open PR is left alone
 - `automerge` on the repo will merge the PR immediately without any mandatory checks
 - if template version don't change - PR will not be created
 - PR, closed without merge, on next run will be open again 

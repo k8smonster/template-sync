@@ -7,7 +7,8 @@ from .common import clone_target, fetch, publish_options, repo_url
 from .config import Config
 from .errors import SyncError
 from .fsutil import check_symlinks
-from .gitops import Result, publish
+from .gitops import Result, follow_up, has_human_work, open_pull, publish
+from .proc import git
 
 
 def run(config: Config, api, tmp: Path) -> Result:
@@ -21,35 +22,63 @@ def run(config: Config, api, tmp: Path) -> Result:
     check_symlinks(tmp / "template")
     latest = marker.read(tmp / "template", current.template)
 
-    conflicts: list[str] = []
+    base = git(work, "symbolic-ref", "--short", "HEAD")
+    branch = config.pr_branch.replace("{sha}", commit[:7])
+    git(work, "check-ref-format", f"refs/heads/{branch}")
+    title = "chore(template): update from template to {sha}"
+    body = f"Merge `{current.template}` at `{{sha}}` (built from `{latest.source}` at `{latest.sha[:7]}`)."
+    options = publish_options(config, title, body)
+
+    # People worked in the branch of the pull request: add the new template on top of their work
+    number = open_pull(api, base, branch)
+    if number is not None and has_human_work(work, api, base, branch, options.bot_email):
+        log.info(f"pull request #{number} has commits of people, the new template goes on top of them")
+        git(work, "fetch", "-q", "origin", f"refs/heads/{branch}")
+        git(work, "checkout", "-q", "-B", branch, "FETCH_HEAD")
+        current = marker.read(work, config.repository)  # what the branch holds, not the base branch
+        conflicts = _merge(config, api, tmp, work, current, latest)
+        _fail_on(conflicts, config)
+        _mark_conflicts(options, conflicts)
+        return follow_up(work, api, options, commit[:7], branch, number, conflicts)
+
+    conflicts = _merge(config, api, tmp, work, current, latest)
+    _fail_on(conflicts, config)
+    _mark_conflicts(options, conflicts)
+    return publish(work, api, options, commit[:7])
+
+
+def _merge(config: Config, api, tmp: Path, work: Path, current: marker.Marker, latest: marker.Marker) -> list[str]:
+    """Merge the template in tmp/template into work. current is the version work already holds."""
     if latest.sha == current.sha:
         log.echo(f"already built from {current.source}@{current.sha[:7]}")
-    else:
-        # The base: the template as it was when this repository took it. Same layers, same commit.
-        fetch(repo_url(config, current.source), current.sha, tmp / "base-source")
-        assemble(tmp / "base-source", current.name, tmp / "base")
-        check_symlinks(tmp / "base")
-        marker.write(tmp / "base", current)
-        # The repository was made by Gitea, which replaced $REPO_NAME and the like: do the same here
-        values = _variables(config, api, current)
-        for root in (tmp / "base", tmp / "template"):
-            for rel in expand.expand_tree(root, values):
-                log.info(f"variables replaced in {_plain(rel)} ({root.name})")
-        conflicts = trees.merge_into_worktree(
-            work, trees.tree_of(work, tmp / "base"), trees.tree_of(work, tmp / "template"))
+        return []
+    # The base: the template as it was when this repository took it. Same layers, same commit.
+    fetch(repo_url(config, current.source), current.sha, tmp / "base-source")
+    assemble(tmp / "base-source", current.name, tmp / "base")
+    check_symlinks(tmp / "base")
+    marker.write(tmp / "base", current)
+    # The repository was made by Gitea, which replaced $REPO_NAME and the like: do the same here
+    values = _variables(config, api, current)
+    for root in (tmp / "base", tmp / "template"):
+        for rel in expand.expand_tree(root, values):
+            log.info(f"variables replaced in {_plain(rel)} ({root.name})")
+    return trees.merge_into_worktree(work, trees.tree_of(work, tmp / "base"), trees.tree_of(work, tmp / "template"))
+
+
+def _fail_on(conflicts: list[str], config: Config) -> None:
     if conflicts and config.on_conflict == "fail":
         raise SyncError(f"merge conflicts in: {', '.join(map(_plain, conflicts))}")
 
-    body = f"Merge `{current.template}` at `{{sha}}` (built from `{latest.source}` at `{latest.sha[:7]}`)."
-    options = publish_options(config, "chore(template): update from template to {sha}", body)
-    if conflicts:
-        listed = "\n".join(f"- `{_plain(name)}`" for name in conflicts)
-        options.body += f"\n\n**Resolve the conflicts before merging:**\n{listed}"
-        options.title = f"WIP: {options.title}"  # Gitea refuses to merge a pull request with this prefix
-        if options.automerge:
-            log.warning("conflicts found, automerge is disabled for this pull request")
-            options.automerge = False
-    return publish(work, api, options, commit[:7])
+
+def _mark_conflicts(options, conflicts: list[str]) -> None:
+    if not conflicts:
+        return
+    listed = "\n".join(f"- `{_plain(name)}`" for name in conflicts)
+    options.body += f"\n\n**Resolve the conflicts before merging:**\n{listed}"
+    options.title = f"WIP: {options.title}"  # Gitea refuses to merge a pull request with this prefix
+    if options.automerge:
+        log.warning("conflicts found, automerge is disabled for this pull request")
+        options.automerge = False
 
 
 def _variables(config: Config, api, current: marker.Marker) -> dict[str, str]:

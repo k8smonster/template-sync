@@ -216,6 +216,57 @@ def test_update_replaces_template_variables_like_gitea_did(world):
     assert not world.pulls[0]["title"].startswith("WIP")
 
 
+def human_commit(world, repo, branch, files):
+    """Somebody pushes to the branch of the pull request."""
+    clone = world.root / "human" / repo.replace("/", "-")
+    git(world.root, "clone", "-q", "-b", branch, str(world.root / "srv" / f"{repo}.git"), str(clone))
+    commit(clone, files, "by a person")
+    git(clone, "push", "-q", "origin", branch)
+    return git(clone, "rev-parse", "HEAD")
+
+
+def test_update_adds_the_new_template_on_top_of_work_in_the_pull_request(world):
+    service(world, edit={"ci.yml": CI.replace("line1: 1", "line1: mine")})
+    assert world.run("apps/svc", mode="update").returncode == 0
+    human = human_commit(world, "apps/svc", "template-sync", {"main.go": "package main // edited by a person\n"})
+    release(world, layers(CI.replace("line9: 9", "line9: nine").replace("line5: 5", "line5: five")))
+
+    done = world.run("apps/svc", mode="update")
+
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert len(world.pulls) == 1 and done.outputs == "changed=true\npr-number=1\n"
+    assert world.show("apps/svc", "template-sync:main.go") == "package main // edited by a person"
+    merged = world.show("apps/svc", "template-sync:ci.yml")
+    assert "line1: mine" in merged and "line9: nine" in merged and "line5: five" in merged
+    srv = world.root / "srv/apps/svc.git"
+    git(srv, "merge-base", "--is-ancestor", human, "template-sync")  # nothing was rewritten
+    new_sha = git(world.root / "srv/devops/template.git", "rev-parse", "main")
+    assert f"sha: {new_sha}" in world.show("apps/svc", "template-sync:.template-sync.yml")
+    assert not world.pulls[0]["title"].startswith("WIP")
+
+
+def test_update_with_work_in_the_pull_request_and_nothing_new_changes_nothing(world):
+    service(world)
+    assert world.run("apps/svc", mode="update").returncode == 0
+    human_commit(world, "apps/svc", "template-sync", {"main.go": "edited\n"})
+    tip = git(world.root / "srv/apps/svc.git", "rev-parse", "template-sync")
+    done = world.run("apps/svc", mode="update")
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert git(world.root / "srv/apps/svc.git", "rev-parse", "template-sync") == tip
+    assert "changed=false" in done.outputs
+
+
+def test_update_conflict_on_top_of_work_in_the_pull_request_is_work_in_progress(world):
+    service(world)
+    assert world.run("apps/svc", mode="update").returncode == 0
+    human_commit(world, "apps/svc", "template-sync", {"ci.yml": CI.replace("line5: 5", "line5: person").replace("line9: 9", "line9: nine")})
+    release(world, layers(CI.replace("line9: 9", "line9: nine").replace("line5: 5", "line5: five")))
+    done = world.run("apps/svc", mode="update")
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert "<<<<<<<" in world.show("apps/svc", "template-sync:ci.yml")
+    assert world.pulls[0]["title"].startswith("WIP: ") and "ci.yml" in world.pulls[0]["body"]
+
+
 def test_update_conflict_fail_pushes_nothing(world):
     service(world, edit={"ci.yml": CI.replace("line9: 9", "line9: mine")})
     done = world.run("apps/svc", mode="update", on_conflict="fail")
