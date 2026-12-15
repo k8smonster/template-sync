@@ -4,6 +4,7 @@ on:
     branches:
       - main
     paths:
+      - .github/workflows/build.yml
       - template_sync/__init__.py
 
 env:
